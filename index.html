@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>Sopa de letras · Kobo</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px;
+    background: #fff; color: #000;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 17px; line-height: 1.35;
+  }
+  main { width: min(100%, 620px); margin: 0 auto; }
+  h1 { margin: 4px 0 6px; font-size: 1.55rem; text-align: center; }
+  .sub { text-align: center; margin: 0 0 18px; }
+  button {
+    appearance: none; background: #fff; color: #000;
+    border: 2px solid #000; border-radius: 5px;
+    padding: 12px 14px; min-height: 46px;
+    font: inherit; font-weight: bold; cursor: pointer;
+  }
+  button:focus-visible, .cell:focus-visible { outline: 3px dashed #000; outline-offset: 2px; }
+  button:active { background: #ddd; }
+  .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: 68vh; overflow-y: auto; padding: 2px; }
+  .menu button { min-height: 66px; font-size: 1.05rem; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .topbar button { padding: 8px 12px; }
+  #categoryTitle { margin: 6px 0 2px; font-size: 1.35rem; }
+  #instructions { margin: 0 0 12px; }
+  .board-wrap { width: 100%; max-width: 500px; margin: 0 auto 14px; }
+  .board {
+    display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));
+    border: 2px solid #000; gap: 0; width: 100%;
+    aspect-ratio: 1 / 1; background: #fff;
+  }
+  .cell {
+    display: flex; justify-content: center; align-items: center;
+    border: 1px solid #888; min-width: 0; min-height: 0;
+    padding: 0; border-radius: 0; font-size: clamp(15px, 4.5vw, 25px);
+    font-weight: bold; line-height: 1; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cell.selected { background: #000; color: #fff; }
+  .cell.found { background: #ddd; color: #000; text-decoration: underline; text-decoration-thickness: 2px; }
+  .words-title { margin: 8px 0 5px; }
+  .words { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-bottom: 12px; }
+  .word { padding: 5px 7px; border: 1px solid #777; border-radius: 3px; }
+  .word.done { text-decoration: line-through; background: #eee; font-weight: bold; }
+  .status { min-height: 1.5em; font-weight: bold; text-align: center; margin: 8px 0; }
+  .actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .hidden { display: none !important; }
+  .success { border: 2px solid #000; padding: 10px; text-align: center; margin: 12px 0; font-weight: bold; }
+  @media (min-width: 480px) { body { padding: 20px; } }
+</style>
+</head>
+<body>
+<main>
+  <section id="home">
+    <h1>SOPA DE LETRAS</h1>
+    <p class="sub">Elige una categoría · 9 × 9 · 6 palabras</p>
+    <div class="menu">
+      <button data-category="Deportes">Deportes</button>
+      <button data-category="Computación">Computación</button>
+      <button data-category="Naturaleza">Naturaleza</button>
+    </div>
+    <p class="sub" style="margin-top:18px">Toca la primera letra y después la última.</p>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="topbar">
+      <button id="backBtn" type="button">← Menú</button>
+      <button id="newBtn" type="button">Reiniciar</button>
+    </div>
+    <h2 id="categoryTitle"></h2>
+    <p id="instructions">Selecciona la primera y la última letra. Las palabras pueden ir en horizontal, vertical o diagonal, y en ambos sentidos.</p>
+    <div class="board-wrap"><div id="board" class="board" aria-label="Sopa de letras de nueve por nueve"></div></div>
+    <h3 class="words-title">Palabras que tienes que encontrar</h3>
+    <div id="words" class="words"></div>
+    <p id="status" class="status" aria-live="polite">Toca una letra para empezar.</p>
+    <div id="win" class="success hidden">¡Enhorabuena! Has encontrado las seis palabras.</div>
+  </section>
+</main>
+<script>
+(() => {
+  const puzzles = {
+    "Deportes": ["FUTBOL", "TENIS", "NATACION", "CICLISMO", "BALON", "GIMNASIA"],
+    "Computación": ["TECLADO", "RATON", "PANTALLA", "CODIGO", "ROUTER", "PIXEL"],
+    "Naturaleza": ["BOSQUE", "MONTAÑA", "ARBOL", "RIO", "NUBE", "FLORES"],
+    "Tecnología": ["TABLET", "MOVIL", "CAMARA", "CABLE", "CHIP", "ROBOT"],
+    "Animales": ["DELFIN", "CABALLO", "TIGRE", "CONEJO", "AGUILA", "TORTUGA"],
+    "Espacio": ["PLANETA", "ESTRELLA", "COMETA", "LUNA", "MARTE", "SATURNO"],
+    "Ciencia": ["ATOMO", "ENERGIA", "CELULA", "FISICA", "QUIMICA", "MATERIA"],
+    "Geografía": ["MONTANA", "OCEANO", "ISLA", "DESIERTO", "VALLE", "CONTINENTE"],
+    "Comida": ["PIZZA", "PASTA", "QUESO", "MANZANA", "TOMATE", "GALLETAS"]
+  };  const SIZE = 9;
+  const dirs = [[0,1],[1,0],[1,1],[0,-1],[-1,0],[-1,-1],[1,-1],[-1,1]];
+  let category = "", grid = [], placements = [], found = new Set(), first = null;
+
+  const $ = id => document.getElementById(id);
+  const clean = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  function makePuzzle(words) {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const g = Array.from({length: SIZE}, () => Array(SIZE).fill(""));
+      const placed = [];
+      const sorted = [...words].sort((a,b) => b.length-a.length);
+      let ok = true;
+      for (const word of sorted) {
+        const letters = [...clean(word)];
+        let options = [];
+        for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) {
+          for (const [dr,dc] of dirs) {
+            const er=r+dr*(letters.length-1), ec=c+dc*(letters.length-1);
+            if (er<0||er>=SIZE||ec<0||ec>=SIZE) continue;
+            let fits = true;
+            for (let k=0;k<letters.length;k++) {
+              const old=g[r+dr*k][c+dc*k];
+              if (old && old!==letters[k]) { fits=false; break; }
+            }
+            if (fits) options.push({r,c,dr,dc});
+          }
+        }
+        if (!options.length) { ok=false; break; }
+        const p=options[Math.floor(Math.random()*options.length)];
+        for (let k=0;k<letters.length;k++) g[p.r+p.dr*k][p.c+p.dc*k]=letters[k];
+        placed.push({word, ...p, endR:p.r+p.dr*(letters.length-1), endC:p.c+p.dc*(letters.length-1)});
+      }
+      if (ok) {
+        const alphabet="ABCDEFGHIJKLMNÑOPQRSTUVWXYZ";
+        for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++)
+          if(!g[r][c]) g[r][c]=alphabet[Math.floor(Math.random()*alphabet.length)];
+        return {grid:g, placements:placed};
+      }
+    }
+    throw new Error("No se pudo crear la sopa. Prueba a reiniciar.");
+  }
+
+  function start(name) {
+    category=name; found.clear(); first=null;
+    const made=makePuzzle(puzzles[name]);
+    grid=made.grid; placements=made.placements;
+    $("home").classList.add("hidden"); $("game").classList.remove("hidden");
+    $("categoryTitle").textContent=name;
+    $("win").classList.add("hidden");
+    $("status").textContent="Toca una letra para empezar.";
+    render();
+  }
+
+  function render() {
+    const board=$("board"); board.innerHTML="";
+    const foundCells=new Set();
+    for(const p of placements) if(found.has(p.word)) {
+      const len=[...clean(p.word)].length;
+      for(let k=0;k<len;k++) foundCells.add((p.r+p.dr*k)+","+(p.c+p.dc*k));
+    }
+    for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++) {
+      const b=document.createElement("button");
+      b.type="button"; b.className="cell"; b.textContent=grid[r][c];
+      b.setAttribute("aria-label",`Fila ${r+1}, columna ${c+1}, letra ${grid[r][c]}`);
+      if(foundCells.has(r+","+c)) b.classList.add("found");
+      if(first && first.r===r && first.c===c) b.classList.add("selected");
+      b.addEventListener("click",()=>tap(r,c));
+      board.appendChild(b);
+    }
+    $("words").innerHTML="";
+    puzzles[category].forEach(w=>{
+      const item=document.createElement("div");
+      item.className="word"+(found.has(w)?" done":"");
+      item.textContent=(found.has(w)?"✓ ":"")+w;
+      $("words").appendChild(item);
+    });
+  }
+
+  function tap(r,c) {
+    if(!first) {
+      first={r,c}; $("status").textContent="Ahora toca la última letra.";
+      render(); return;
+    }
+    if(first.r===r && first.c===c) {
+      first=null; $("status").textContent="Selección cancelada. Toca otra primera letra.";
+      render(); return;
+    }
+    const dr=r-first.r, dc=c-first.c;
+    const straight=(dr===0 || dc===0 || Math.abs(dr)===Math.abs(dc));
+    const steps=Math.max(Math.abs(dr),Math.abs(dc));
+    let letters="";
+    if(straight) {
+      const sr=Math.sign(dr), sc=Math.sign(dc);
+      for(let k=0;k<=steps;k++) letters+=grid[first.r+sr*k][first.c+sc*k];
+    }
+    const reverse=[...letters].reverse().join("");
+    const match=placements.find(p=>!found.has(p.word) &&
+      ((p.r===first.r && p.c===first.c && p.endR===r && p.endC===c) ||
+       (p.r===r && p.c===c && p.endR===first.r && p.endC===first.c)));
+    if(match) {
+      found.add(match.word);
+      $("status").textContent="¡Correcto! Has encontrado "+match.word+".";
+      if(found.size===6) $("win").classList.remove("hidden");
+    } else {
+      $("status").textContent="Esa línea no forma una palabra de la lista. Prueba otra vez.";
+    }
+    first=null; render();
+  }
+
+  document.querySelectorAll("[data-category]").forEach(b=>b.addEventListener("click",()=>start(b.dataset.category)));
+  $("backBtn").addEventListener("click",()=>{$("game").classList.add("hidden");$("home").classList.remove("hidden");});
+  $("newBtn").addEventListener("click",()=>start(category));
+})();
+</script>
+</body>
+</html>
